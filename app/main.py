@@ -48,12 +48,30 @@ while True:
 
     # external commands
     else:
+        stderr_file = None
+        stderr_handle = None
+
         try:
-            if redirect_file:
-                mode = "a" if append_mode else "w"
-                with open(redirect_file, mode) as f:
-                    subprocess.run(tokens, stdout=f)
-            else:
-                subprocess.run(tokens)
-        except FileNotFoundError:
-            print(f"{cmd}: command not found")
+            if stdout_file:
+                stdout_handle = open(
+                    stdout_file,
+                    "a" if stdout_append else "w"
+                )
+
+            if stderr_file:
+                stderr_handle = open(
+                    stderr_file,
+                    "a" if stderr_append else "w"
+                )
+
+            subprocess.run(
+                tokens,
+                stdout=stdout_handle,
+                stderr=stderr_handle
+            )
+
+        finally:
+            if stdout_handle:
+                stdout_handle.close()
+            if stderr_handle:
+                stderr_handle.close()
