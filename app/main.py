@@ -1,4 +1,3 @@
-import os
 import shlex
 import subprocess
 
@@ -14,18 +13,20 @@ while True:
 
     tokens = shlex.split(line)
 
-    # Detect stdout append redirection
-    append_file = None
+    redirect_file = None
+    append_mode = False
 
-    if ">>" in tokens:
-        idx = tokens.index(">>")
-        append_file = tokens[idx + 1]
-        tokens = tokens[:idx]
+    # Handle >, 1>, >>, 1>>
+    for op in [">>", "1>>", ">", "1>"]:
+        if op in tokens:
+            idx = tokens.index(op)
+            redirect_file = tokens[idx + 1]
+            append_mode = op in (">>", "1>>")
+            tokens = tokens[:idx]
+            break
 
-    elif "1>>" in tokens:
-        idx = tokens.index("1>>")
-        append_file = tokens[idx + 1]
-        tokens = tokens[:idx]
+    if not tokens:
+        continue
 
     cmd = tokens[0]
 
@@ -38,19 +39,21 @@ while True:
     elif cmd == "echo":
         output = " ".join(tokens[1:]) + "\n"
 
-        if append_file:
-            with open(append_file, "a") as f:
+        if redirect_file:
+            mode = "a" if append_mode else "w"
+            with open(redirect_file, mode) as f:
                 f.write(output)
         else:
             print(output, end="")
 
+    # external commands
     else:
         try:
-            if append_file:
-                with open(append_file, "a") as f:
+            if redirect_file:
+                mode = "a" if append_mode else "w"
+                with open(redirect_file, mode) as f:
                     subprocess.run(tokens, stdout=f)
             else:
                 subprocess.run(tokens)
-
         except FileNotFoundError:
             print(f"{cmd}: command not found")
