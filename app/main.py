@@ -43,6 +43,7 @@ def main():
                 print(f"{target} is a shell builtin")
             else:
                 executable = shutil.which(target)
+
                 if executable:
                     print(f"{target} is {executable}")
                 else:
@@ -52,7 +53,14 @@ def main():
             executable = shutil.which(cmd)
 
             if executable:
-                subprocess.run([executable] + parts[1:])
+                try:
+                    subprocess.run(
+                        [cmd] + parts[1:],
+                        executable=executable,
+                        check=False,
+                    )
+                except Exception:
+                    print(f"{cmd}: command not found")
             else:
                 print(f"{cmd}: command not found")
 
