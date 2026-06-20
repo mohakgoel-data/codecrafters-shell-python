@@ -24,8 +24,16 @@ def main():
         parts = command.split()
         cmd = parts[0]
 
-        if cmd == "exit" and len(parts) > 1 and parts[1] == "0":
-            break
+        if cmd == "exit":
+            exit_code = 0
+
+            if len(parts) > 1:
+                try:
+                    exit_code = int(parts[1])
+                except ValueError:
+                    exit_code = 1
+
+            sys.exit(exit_code)
 
         elif cmd == "echo":
             print(" ".join(parts[1:]))
