@@ -1,5 +1,7 @@
 import os
 import sys
+import shutil
+import subprocess
 
 
 def main():
@@ -9,7 +11,12 @@ def main():
         sys.stdout.write("$ ")
         sys.stdout.flush()
 
-        command = input().strip()
+        try:
+            command = input()
+        except EOFError:
+            break
+
+        command = command.strip()
 
         if not command:
             continue
@@ -35,10 +42,19 @@ def main():
             if target in builtins:
                 print(f"{target} is a shell builtin")
             else:
-                print(f"{target}: not found")
+                executable = shutil.which(target)
+                if executable:
+                    print(f"{target} is {executable}")
+                else:
+                    print(f"{target}: not found")
 
         else:
-            print(f"{cmd}: command not found")
+            executable = shutil.which(cmd)
+
+            if executable:
+                subprocess.run([executable] + parts[1:])
+            else:
+                print(f"{cmd}: command not found")
 
 
 if __name__ == "__main__":
