@@ -15,44 +15,23 @@ def find_executable(cmd):
 
 
 def main():
-    builtins = {"echo", "exit", "type"}
+    import os
+    import sys
 
     while True:
-        command = input("$ ")
-        parts = command.split()
+        sys.stdout.write("$ ")
+        sys.stdout.flush()
 
-        if not parts:
-            continue
+        command = input().strip()
 
-        if parts[0] == "exit":
+        if command == "exit 0":
             break
 
-        elif parts[0] == "echo":
-            print(" ".join(parts[1:]))
-
-        elif parts[0] == "type":
-            cmd = parts[1]
-
-            if cmd in builtins:
-                print(f"{cmd} is a shell builtin")
-            else:
-                path = find_executable(cmd)
-
-                if path:
-                    print(f"{cmd} is {path}")
-                else:
-                    print(f"{cmd}: not found")
+        elif command == "pwd":
+            print(os.getcwd())
 
         else:
-            executable = find_executable(parts[0])
-
-            if executable:
-                subprocess.run(
-                    [parts[0]] + parts[1:],
-                    executable=executable
-                )
-            else:
-                print(f"{parts[0]}: command not found")
+            print(f"{command}: command not found")
 
 
 if __name__ == "__main__":
