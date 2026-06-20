@@ -2,6 +2,7 @@ import os
 import sys
 import shutil
 import subprocess
+import shlex
 
 
 def main():
@@ -16,17 +17,25 @@ def main():
         except EOFError:
             break
 
-        command = command.strip()
-
-        if not command:
+        if not command.strip():
             continue
 
-        parts = command.split()
+        try:
+            parts = shlex.split(command)
+        except ValueError:
+            continue
+
         cmd = parts[0]
 
         # exit
         if cmd == "exit":
-            sys.exit(0)
+            exit_code = 0
+            if len(parts) > 1:
+                try:
+                    exit_code = int(parts[1])
+                except ValueError:
+                    exit_code = 1
+            sys.exit(exit_code)
 
         # echo
         elif cmd == "echo":
@@ -39,14 +48,19 @@ def main():
         # cd
         elif cmd == "cd":
             if len(parts) < 2:
-                continue
+                target = os.path.expanduser("~")
+            else:
+                target = parts[1]
 
-            directory = parts[1]
+                if target == "~":
+                    target = os.path.expanduser("~")
 
             try:
-                os.chdir(directory)
+                os.chdir(target)
             except FileNotFoundError:
-                print(f"cd: {directory}: No such file or directory")
+                print(f"cd: {target}: No such file or directory")
+            except NotADirectoryError:
+                print(f"cd: {target}: No such file or directory")
 
         # type
         elif cmd == "type":
@@ -70,11 +84,14 @@ def main():
             executable = shutil.which(cmd)
 
             if executable:
-                subprocess.run(
-                    [cmd] + parts[1:],
-                    executable=executable,
-                    check=False
-                )
+                try:
+                    subprocess.run(
+                        [cmd] + parts[1:],
+                        executable=executable,
+                        check=False
+                    )
+                except Exception:
+                    print(f"{cmd}: command not found")
             else:
                 print(f"{cmd}: command not found")
 
