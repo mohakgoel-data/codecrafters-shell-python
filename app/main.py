@@ -1,8 +1,8 @@
 import os
 import sys
+import shlex
 import shutil
 import subprocess
-import shlex
 
 
 def main():
@@ -13,15 +13,15 @@ def main():
         sys.stdout.flush()
 
         try:
-            command = input()
+            line = input()
         except EOFError:
             break
 
-        if not command.strip():
+        if not line.strip():
             continue
 
         try:
-            parts = shlex.split(command)
+            parts = shlex.split(line)
         except ValueError:
             continue
 
@@ -36,10 +36,12 @@ def main():
                 if i + 1 < len(parts):
                     stdout_file = parts[i + 1]
                 i += 2
+
             elif parts[i] == "2>":
                 if i + 1 < len(parts):
                     stderr_file = parts[i + 1]
                 i += 2
+
             else:
                 filtered.append(parts[i])
                 i += 1
@@ -61,18 +63,30 @@ def main():
                     code = 1
             sys.exit(code)
 
-# echo
-        elif cmd == "echo":
+        # cd
+        elif cmd == "cd":
+            # create/truncate stderr file if redirected
             if stderr_file:
                 open(stderr_file, "w").close()
 
-            output = " ".join(parts[1:]) + "\n"
-
-            if stdout_file:
-                with open(stdout_file, "w") as f:
-                    f.write(output)
+            if len(parts) < 2:
+                target = os.path.expanduser("~")
             else:
-                sys.stdout.write(output)
+                target = parts[1]
+                if target == "~":
+                    target = os.path.expanduser("~")
+
+            try:
+                os.chdir(target)
+            except (FileNotFoundError, NotADirectoryError):
+                error_target = parts[1] if len(parts) > 1 else target
+                message = f"cd: {error_target}: No such file or directory\n"
+
+                if stderr_file:
+                    with open(stderr_file, "w") as f:
+                        f.write(message)
+                else:
+                    sys.stderr.write(message)
 
         # pwd
         elif cmd == "pwd":
@@ -80,6 +94,19 @@ def main():
                 open(stderr_file, "w").close()
 
             output = os.getcwd() + "\n"
+
+            if stdout_file:
+                with open(stdout_file, "w") as f:
+                    f.write(output)
+            else:
+                sys.stdout.write(output)
+
+        # echo
+        elif cmd == "echo":
+            if stderr_file:
+                open(stderr_file, "w").close()
+
+            output = " ".join(parts[1:]) + "\n"
 
             if stdout_file:
                 with open(stdout_file, "w") as f:
@@ -128,29 +155,30 @@ def main():
 
                 continue
 
-            stdout_target = None
-            stderr_target = None
+            stdout_handle = None
+            stderr_handle = None
 
             try:
                 if stdout_file:
-                    stdout_target = open(stdout_file, "w")
+                    stdout_handle = open(stdout_file, "w")
 
                 if stderr_file:
-                    stderr_target = open(stderr_file, "w")
+                    stderr_handle = open(stderr_file, "w")
 
                 subprocess.run(
                     [cmd] + parts[1:],
                     executable=executable,
-                    stdout=stdout_target if stdout_target else None,
-                    stderr=stderr_target if stderr_target else None,
-                    check=False
+                    stdout=stdout_handle if stdout_handle else None,
+                    stderr=stderr_handle if stderr_handle else None,
+                    check=False,
                 )
 
             finally:
-                if stdout_target:
-                    stdout_target.close()
-                if stderr_target:
-                    stderr_target.close()
+                if stdout_handle:
+                    stdout_handle.close()
+
+                if stderr_handle:
+                    stderr_handle.close()
 
 
 if __name__ == "__main__":
