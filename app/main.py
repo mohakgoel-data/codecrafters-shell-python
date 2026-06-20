@@ -61,8 +61,11 @@ def main():
                     code = 1
             sys.exit(code)
 
-        # echo
+# echo
         elif cmd == "echo":
+            if stderr_file:
+                open(stderr_file, "w").close()
+
             output = " ".join(parts[1:]) + "\n"
 
             if stdout_file:
@@ -73,6 +76,9 @@ def main():
 
         # pwd
         elif cmd == "pwd":
+            if stderr_file:
+                open(stderr_file, "w").close()
+
             output = os.getcwd() + "\n"
 
             if stdout_file:
@@ -81,26 +87,11 @@ def main():
             else:
                 sys.stdout.write(output)
 
-        # cd
-        elif cmd == "cd":
-            target = os.path.expanduser("~") if len(parts) < 2 else parts[1]
-
-            if target == "~":
-                target = os.path.expanduser("~")
-
-            try:
-                os.chdir(target)
-            except (FileNotFoundError, NotADirectoryError):
-                error = f"cd: {target}: No such file or directory\n"
-
-                if stderr_file:
-                    with open(stderr_file, "w") as f:
-                        f.write(error)
-                else:
-                    sys.stderr.write(error)
-
         # type
         elif cmd == "type":
+            if stderr_file:
+                open(stderr_file, "w").close()
+
             if len(parts) < 2:
                 continue
 
