@@ -26,19 +26,25 @@ def main():
             continue
 
         stdout_file = None
+        stderr_file = None
 
-        # Handle > and 1>
-        if ">" in parts:
-            idx = parts.index(">")
-            if idx + 1 < len(parts):
-                stdout_file = parts[idx + 1]
-                parts = parts[:idx]
+        filtered = []
+        i = 0
 
-        elif "1>" in parts:
-            idx = parts.index("1>")
-            if idx + 1 < len(parts):
-                stdout_file = parts[idx + 1]
-                parts = parts[:idx]
+        while i < len(parts):
+            if parts[i] in (">", "1>"):
+                if i + 1 < len(parts):
+                    stdout_file = parts[i + 1]
+                i += 2
+            elif parts[i] == "2>":
+                if i + 1 < len(parts):
+                    stderr_file = parts[i + 1]
+                i += 2
+            else:
+                filtered.append(parts[i])
+                i += 1
+
+        parts = filtered
 
         if not parts:
             continue
@@ -47,13 +53,13 @@ def main():
 
         # exit
         if cmd == "exit":
-            exit_code = 0
+            code = 0
             if len(parts) > 1:
                 try:
-                    exit_code = int(parts[1])
+                    code = int(parts[1])
                 except ValueError:
-                    exit_code = 1
-            sys.exit(exit_code)
+                    code = 1
+            sys.exit(code)
 
         # echo
         elif cmd == "echo":
@@ -77,17 +83,21 @@ def main():
 
         # cd
         elif cmd == "cd":
-            if len(parts) < 2:
+            target = os.path.expanduser("~") if len(parts) < 2 else parts[1]
+
+            if target == "~":
                 target = os.path.expanduser("~")
-            else:
-                target = parts[1]
-                if target == "~":
-                    target = os.path.expanduser("~")
 
             try:
                 os.chdir(target)
             except (FileNotFoundError, NotADirectoryError):
-                print(f"cd: {target}: No such file or directory")
+                error = f"cd: {target}: No such file or directory\n"
+
+                if stderr_file:
+                    with open(stderr_file, "w") as f:
+                        f.write(error)
+                else:
+                    sys.stderr.write(error)
 
         # type
         elif cmd == "type":
@@ -116,24 +126,40 @@ def main():
         else:
             executable = shutil.which(cmd)
 
-            if executable:
-                if stdout_file:
-                    with open(stdout_file, "w") as f:
-                        subprocess.run(
-                            [cmd] + parts[1:],
-                            executable=executable,
-                            stdout=f,
-                            stderr=sys.stderr,
-                            check=False,
-                        )
+            if executable is None:
+                error = f"{cmd}: command not found\n"
+
+                if stderr_file:
+                    with open(stderr_file, "w") as f:
+                        f.write(error)
                 else:
-                    subprocess.run(
-                        [cmd] + parts[1:],
-                        executable=executable,
-                        check=False,
-                    )
-            else:
-                print(f"{cmd}: command not found")
+                    sys.stderr.write(error)
+
+                continue
+
+            stdout_target = None
+            stderr_target = None
+
+            try:
+                if stdout_file:
+                    stdout_target = open(stdout_file, "w")
+
+                if stderr_file:
+                    stderr_target = open(stderr_file, "w")
+
+                subprocess.run(
+                    [cmd] + parts[1:],
+                    executable=executable,
+                    stdout=stdout_target if stdout_target else None,
+                    stderr=stderr_target if stderr_target else None,
+                    check=False
+                )
+
+            finally:
+                if stdout_target:
+                    stdout_target.close()
+                if stderr_target:
+                    stderr_target.close()
 
 
 if __name__ == "__main__":
