@@ -1,17 +1,27 @@
 import sys
 
-
 import os
+import subprocess
+
+
+def find_executable(cmd):
+    for directory in os.environ["PATH"].split(os.pathsep):
+        full_path = os.path.join(directory, cmd)
+
+        if os.path.isfile(full_path) and os.access(full_path, os.X_OK):
+            return full_path
+
+    return None
+
 
 def main():
     builtins = {"echo", "exit", "type"}
 
     while True:
         command = input("$ ")
-
         parts = command.split()
 
-        if len(parts) == 0:
+        if not parts:
             continue
 
         if parts[0] == "exit":
@@ -26,21 +36,21 @@ def main():
             if cmd in builtins:
                 print(f"{cmd} is a shell builtin")
             else:
-                found = False
+                path = find_executable(cmd)
 
-                for directory in os.environ["PATH"].split(os.pathsep):
-                    full_path = os.path.join(directory, cmd)
-
-                    if os.path.isfile(full_path) and os.access(full_path, os.X_OK):
-                        print(f"{cmd} is {full_path}")
-                        found = True
-                        break
-
-                if not found:
+                if path:
+                    print(f"{cmd} is {path}")
+                else:
                     print(f"{cmd}: not found")
 
         else:
-            print(f"{command}: command not found")
+            executable = find_executable(parts[0])
+
+            if executable:
+                subprocess.run([executable] + parts[1:])
+            else:
+                print(f"{parts[0]}: command not found")
+
 
 if __name__ == "__main__":
     main()
