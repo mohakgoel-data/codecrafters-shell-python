@@ -47,7 +47,10 @@ def main():
             executable = find_executable(parts[0])
 
             if executable:
-                subprocess.run([executable] + parts[1:])
+                subprocess.run(
+                    [parts[0]] + parts[1:],
+                    executable=executable
+                )
             else:
                 print(f"{parts[0]}: command not found")
 
