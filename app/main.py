@@ -25,6 +25,24 @@ def main():
         except ValueError:
             continue
 
+        stdout_file = None
+
+        # Handle > and 1>
+        if ">" in parts:
+            idx = parts.index(">")
+            if idx + 1 < len(parts):
+                stdout_file = parts[idx + 1]
+                parts = parts[:idx]
+
+        elif "1>" in parts:
+            idx = parts.index("1>")
+            if idx + 1 < len(parts):
+                stdout_file = parts[idx + 1]
+                parts = parts[:idx]
+
+        if not parts:
+            continue
+
         cmd = parts[0]
 
         # exit
@@ -39,11 +57,23 @@ def main():
 
         # echo
         elif cmd == "echo":
-            print(" ".join(parts[1:]))
+            output = " ".join(parts[1:]) + "\n"
+
+            if stdout_file:
+                with open(stdout_file, "w") as f:
+                    f.write(output)
+            else:
+                sys.stdout.write(output)
 
         # pwd
         elif cmd == "pwd":
-            print(os.getcwd())
+            output = os.getcwd() + "\n"
+
+            if stdout_file:
+                with open(stdout_file, "w") as f:
+                    f.write(output)
+            else:
+                sys.stdout.write(output)
 
         # cd
         elif cmd == "cd":
@@ -51,15 +81,12 @@ def main():
                 target = os.path.expanduser("~")
             else:
                 target = parts[1]
-
                 if target == "~":
                     target = os.path.expanduser("~")
 
             try:
                 os.chdir(target)
-            except FileNotFoundError:
-                print(f"cd: {target}: No such file or directory")
-            except NotADirectoryError:
+            except (FileNotFoundError, NotADirectoryError):
                 print(f"cd: {target}: No such file or directory")
 
         # type
@@ -70,28 +97,41 @@ def main():
             target = parts[1]
 
             if target in builtins:
-                print(f"{target} is a shell builtin")
+                output = f"{target} is a shell builtin\n"
             else:
                 executable = shutil.which(target)
 
                 if executable:
-                    print(f"{target} is {executable}")
+                    output = f"{target} is {executable}\n"
                 else:
-                    print(f"{target}: not found")
+                    output = f"{target}: not found\n"
+
+            if stdout_file:
+                with open(stdout_file, "w") as f:
+                    f.write(output)
+            else:
+                sys.stdout.write(output)
 
         # external commands
         else:
             executable = shutil.which(cmd)
 
             if executable:
-                try:
+                if stdout_file:
+                    with open(stdout_file, "w") as f:
+                        subprocess.run(
+                            [cmd] + parts[1:],
+                            executable=executable,
+                            stdout=f,
+                            stderr=sys.stderr,
+                            check=False,
+                        )
+                else:
                     subprocess.run(
                         [cmd] + parts[1:],
                         executable=executable,
-                        check=False
+                        check=False,
                     )
-                except Exception:
-                    print(f"{cmd}: command not found")
             else:
                 print(f"{cmd}: command not found")
 
