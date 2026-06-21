@@ -105,17 +105,52 @@ def split_pipeline(tokens):
     segments.append(current)
     return segments
 
-def run_pipeline(segments, background):
-    procs = []
-    prev_stdout = None
-    n = len(segments)
+def run_builtin_child(cmd, args, stdout_fd, stderr_fd):
+    out = os.fdopen(stdout_fd, "w")
+    err = os.fdopen(stderr_fd, "w")
 
+    if cmd == "echo":
+        out.write(" ".join(args) + "\n")
+    elif cmd == "pwd":
+        out.write(os.getcwd() + "\n")
+    elif cmd == "cd":
+        target = args[0] if args else os.path.expanduser("~")
+        if target == "~":
+            target = os.path.expanduser("~")
+        try:
+            os.chdir(target)
+        except FileNotFoundError:
+            err.write(f"cd: {target}: No such file or directory\n")
+    elif cmd == "type":
+        if args:
+            name = args[0]
+            if name in BUILTINS:
+                out.write(f"{name} is a shell builtin\n")
+            else:
+                path = find_executable(name)
+                if path:
+                    out.write(f"{name} is {path}\n")
+                else:
+                    out.write(f"{name}: not found\n")
+    elif cmd == "jobs":
+        print_jobs(out)
+    elif cmd == "exit":
+        pass
+
+    out.flush()
+    err.flush()
+    os._exit(0)
+
+def run_pipeline(segments, background):
+    n = len(segments)
     parsed_segments = []
     for seg in segments:
         seg_tokens, stdout_file, stdout_mode, stderr_file, stderr_mode = parse_redirection(seg)
         parsed_segments.append((seg_tokens, stdout_file, stdout_mode, stderr_file, stderr_mode))
 
+    pids = []
     open_files = []
+    prev_read_fd = None
 
     for i, (seg_tokens, stdout_file, stdout_mode, stderr_file, stderr_mode) in enumerate(parsed_segments):
         if not seg_tokens:
@@ -123,58 +158,83 @@ def run_pipeline(segments, background):
         cmd = seg_tokens[0]
         args = seg_tokens[1:]
 
-        stdin_src = prev_stdout if prev_stdout is not None else None
+        is_last = (i == n - 1)
 
-        if i == n - 1:
+        if not is_last:
+            read_fd, write_fd = os.pipe()
+        else:
+            read_fd, write_fd = None, None
+
+        stdout_target_fd = None
+        if is_last:
             if stdout_file:
-                stdout_fh = open(stdout_file, stdout_mode)
-                open_files.append(stdout_fh)
-                stdout_dst = stdout_fh
+                fh = open(stdout_file, stdout_mode)
+                open_files.append(fh)
+                stdout_target_fd = fh.fileno()
             else:
-                stdout_dst = None
+                stdout_target_fd = sys.stdout.fileno()
         else:
-            stdout_dst = subprocess.PIPE
+            stdout_target_fd = write_fd
 
-        stderr_dst = None
+        stderr_target_fd = None
         if stderr_file:
-            stderr_fh = open(stderr_file, stderr_mode)
-            open_files.append(stderr_fh)
-            stderr_dst = stderr_fh
-
-        path = find_executable(cmd)
-        if path:
-            proc = subprocess.Popen(
-                [cmd] + args,
-                stdin=stdin_src,
-                stdout=stdout_dst,
-                stderr=stderr_dst,
-            )
+            efh = open(stderr_file, stderr_mode)
+            open_files.append(efh)
+            stderr_target_fd = efh.fileno()
         else:
-            sys.stderr.write(f"{cmd}: command not found\n")
-            sys.stderr.flush()
-            proc = None
+            stderr_target_fd = sys.stderr.fileno()
 
-        if prev_stdout is not None:
-            prev_stdout.close()
+        stdin_target_fd = prev_read_fd if prev_read_fd is not None else sys.stdin.fileno()
 
-        if proc and proc.stdout:
-            prev_stdout = proc.stdout
+        pid = os.fork()
+        if pid == 0:
+            os.dup2(stdin_target_fd, 0)
+            os.dup2(stdout_target_fd, 1)
+            os.dup2(stderr_target_fd, 2)
+
+            if prev_read_fd is not None:
+                os.close(prev_read_fd)
+            if write_fd is not None:
+                os.close(write_fd)
+            if read_fd is not None:
+                os.close(read_fd)
+
+            if cmd in BUILTINS:
+                run_builtin_child(cmd, args, os.dup(1), os.dup(2))
+            else:
+                path = find_executable(cmd)
+                if path:
+                    try:
+                        os.execvp(cmd, [cmd] + args)
+                    except Exception:
+                        os._exit(1)
+                else:
+                    sys.stderr.write(f"{cmd}: command not found\n")
+                    sys.stderr.flush()
+                    os._exit(127)
         else:
-            prev_stdout = None
+            pids.append(pid)
+            if prev_read_fd is not None:
+                os.close(prev_read_fd)
+            if write_fd is not None:
+                os.close(write_fd)
+            prev_read_fd = read_fd
 
-        procs.append(proc)
+    if prev_read_fd is not None:
+        os.close(prev_read_fd)
 
     if background:
-        return procs, open_files
+        for f in open_files:
+            f.close()
+        return pids
 
-    for proc in procs:
-        if proc:
-            proc.wait()
+    for pid in pids:
+        os.waitpid(pid, 0)
 
     for f in open_files:
         f.close()
 
-    return None, None
+    return None
 
 def main():
     while True:
@@ -203,17 +263,30 @@ def main():
             segments = split_pipeline(tokens)
             cmd_base = " ".join(tokens)
             if background:
-                procs, open_files = run_pipeline(segments, True)
-                last_proc = procs[-1] if procs else None
+                pids = run_pipeline(segments, True)
+                last_pid = pids[-1] if pids else 0
+
+                class FakeProc:
+                    def __init__(self, pid):
+                        self.pid = pid
+                    def poll(self):
+                        try:
+                            wpid, status = os.waitpid(self.pid, os.WNOHANG)
+                            if wpid == 0:
+                                return None
+                            return 0
+                        except ChildProcessError:
+                            return 0
+
                 jn = next_job_num()
                 background_jobs.append({
                     "job_num": jn,
-                    "pid": last_proc.pid if last_proc else 0,
-                    "proc": last_proc,
+                    "pid": last_pid,
+                    "proc": FakeProc(last_pid),
                     "cmd_base": cmd_base,
                     "status": "Running"
                 })
-                sys.stdout.write(f"[{jn}] {last_proc.pid if last_proc else 0}\n")
+                sys.stdout.write(f"[{jn}] {last_pid}\n")
                 sys.stdout.flush()
             else:
                 run_pipeline(segments, False)
