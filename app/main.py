@@ -11,7 +11,7 @@ def find_executable(cmd):
             return full_path
     return None
 
-BUILTINS = ["echo", "exit", "type", "pwd", "cd"]
+BUILTINS = ["echo", "exit", "type", "pwd", "cd", "jobs"]
 
 def parse_redirection(tokens):
     stdout_file = None
@@ -110,6 +110,9 @@ def main():
                     else:
                         out_target.write(f"{name}: not found\n")
                 out_target.flush()
+
+        elif cmd == "jobs":
+            pass
 
         else:
             path = find_executable(cmd)
