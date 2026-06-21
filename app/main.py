@@ -12,6 +12,7 @@ def find_executable(cmd):
     return None
 
 BUILTINS = ["echo", "exit", "type", "pwd", "cd", "jobs"]
+background_jobs = []
 
 def parse_redirection(tokens):
     stdout_file = None
@@ -59,6 +60,11 @@ def main():
             tokens = shlex.split(line, posix=True)
         except ValueError:
             continue
+
+        background = False
+        if tokens and tokens[-1] == "&":
+            background = True
+            tokens = tokens[:-1]
 
         tokens, stdout_file, stdout_mode, stderr_file, stderr_mode = parse_redirection(tokens)
 
@@ -118,11 +124,22 @@ def main():
             path = find_executable(cmd)
             if path:
                 try:
-                    subprocess.run(
-                        [cmd] + args,
-                        stdout=stdout_fh if stdout_fh else None,
-                        stderr=stderr_fh if stderr_fh else None,
-                    )
+                    if background:
+                        proc = subprocess.Popen(
+                            [cmd] + args,
+                            stdout=stdout_fh if stdout_fh else None,
+                            stderr=stderr_fh if stderr_fh else None,
+                        )
+                        background_jobs.append(proc)
+                        job_num = len(background_jobs)
+                        sys.stdout.write(f"[{job_num}] {proc.pid}\n")
+                        sys.stdout.flush()
+                    else:
+                        subprocess.run(
+                            [cmd] + args,
+                            stdout=stdout_fh if stdout_fh else None,
+                            stderr=stderr_fh if stderr_fh else None,
+                        )
                 except Exception:
                     pass
             else:
