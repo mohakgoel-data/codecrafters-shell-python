@@ -66,6 +66,8 @@ def main():
             background = True
             tokens = tokens[:-1]
 
+        cmd_str_tokens = list(tokens)
+
         tokens, stdout_file, stdout_mode, stderr_file, stderr_mode = parse_redirection(tokens)
 
         if not tokens:
@@ -118,7 +120,14 @@ def main():
                 out_target.flush()
 
         elif cmd == "jobs":
-            pass
+            n = len(background_jobs)
+            for idx, job in enumerate(background_jobs):
+                job_num = idx + 1
+                marker = "+" if job_num == n else "-"
+                status = job["status"]
+                cmd_display = job["cmd"]
+                out_target.write(f"[{job_num}]{marker}  {status:<24}{cmd_display}\n")
+            out_target.flush()
 
         else:
             path = find_executable(cmd)
@@ -130,7 +139,13 @@ def main():
                             stdout=stdout_fh if stdout_fh else None,
                             stderr=stderr_fh if stderr_fh else None,
                         )
-                        background_jobs.append(proc)
+                        cmd_display = " ".join(cmd_str_tokens) + " &"
+                        background_jobs.append({
+                            "pid": proc.pid,
+                            "proc": proc,
+                            "cmd": cmd_display,
+                            "status": "Running"
+                        })
                         job_num = len(background_jobs)
                         sys.stdout.write(f"[{job_num}] {proc.pid}\n")
                         sys.stdout.flush()
