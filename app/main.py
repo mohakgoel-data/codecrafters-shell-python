@@ -1,77 +1,133 @@
+import sys
+import os
 import shlex
 import subprocess
 
-while True:
-    try:
-        print("$ ", end="", flush=True)
-        line = input()
-    except EOFError:
-        break
+def find_executable(cmd):
+    path_dirs = os.environ.get("PATH", "").split(os.pathsep)
+    for d in path_dirs:
+        full_path = os.path.join(d, cmd)
+        if os.path.isfile(full_path) and os.access(full_path, os.X_OK):
+            return full_path
+    return None
 
-    if not line.strip():
-        continue
+BUILTINS = ["echo", "exit", "type", "pwd", "cd"]
 
-    tokens = shlex.split(line)
-
-    redirect_file = None
-    append_mode = False
-
-    # Handle >, 1>, >>, 1>>
-    for op in [">>", "1>>", ">", "1>"]:
-        if op in tokens:
-            idx = tokens.index(op)
-            redirect_file = tokens[idx + 1]
-            append_mode = op in (">>", "1>>")
-            tokens = tokens[:idx]
-            break
-
-    if not tokens:
-        continue
-
-    cmd = tokens[0]
-
-    # exit builtin
-    if cmd == "exit":
-        if len(tokens) > 1 and tokens[1] == "0":
-            break
-
-    # echo builtin
-    elif cmd == "echo":
-        output = " ".join(tokens[1:]) + "\n"
-
-        if redirect_file:
-            mode = "a" if append_mode else "w"
-            with open(redirect_file, mode) as f:
-                f.write(output)
+def parse_redirection(tokens):
+    stdout_file = None
+    stdout_mode = "w"
+    stderr_file = None
+    stderr_mode = "w"
+    new_tokens = []
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in (">", "1>"):
+            stdout_file = tokens[i+1]
+            stdout_mode = "w"
+            i += 2
+        elif tok in (">>", "1>>"):
+            stdout_file = tokens[i+1]
+            stdout_mode = "a"
+            i += 2
+        elif tok == "2>":
+            stderr_file = tokens[i+1]
+            stderr_mode = "w"
+            i += 2
+        elif tok == "2>>":
+            stderr_file = tokens[i+1]
+            stderr_mode = "a"
+            i += 2
         else:
-            print(output, end="")
+            new_tokens.append(tok)
+            i += 1
+    return new_tokens, stdout_file, stdout_mode, stderr_file, stderr_mode
 
-    # external commands
-    else:
-        stderr_file = None
-        stderr_handle = None
+def main():
+    while True:
+        sys.stdout.write("$ ")
+        sys.stdout.flush()
+        try:
+            line = input()
+        except EOFError:
+            break
+
+        if not line.strip():
+            continue
 
         try:
-            if stdout_file:
-                stdout_handle = open(
-                    stdout_file,
-                    "a" if stdout_append else "w"
-                )
+            tokens = shlex.split(line, posix=True)
+        except ValueError:
+            continue
 
-            if stderr_file:
-                stderr_handle = open(
-                    stderr_file,
-                    "a" if stderr_append else "w"
-                )
+        tokens, stdout_file, stdout_mode, stderr_file, stderr_mode = parse_redirection(tokens)
 
-            subprocess.run(
-                tokens,
-                stdout=stdout_handle,
-                stderr=stderr_handle
-            )
+        if not tokens:
+            continue
 
-        finally:
-            if stdout_handle:
-                stdout_handle.close()
-            if stderr_handle:
-                stderr_handle.close()
+        cmd = tokens[0]
+        args = tokens[1:]
+
+        stdout_fh = open(stdout_file, stdout_mode) if stdout_file else None
+        stderr_fh = open(stderr_file, stderr_mode) if stderr_file else None
+
+        out_target = stdout_fh if stdout_fh else sys.stdout
+        err_target = stderr_fh if stderr_fh else sys.stderr
+
+        if cmd == "exit":
+            if stdout_fh: stdout_fh.close()
+            if stderr_fh: stderr_fh.close()
+            code = int(args[0]) if args else 0
+            sys.exit(code)
+
+        elif cmd == "echo":
+            out_target.write(" ".join(args) + "\n")
+            out_target.flush()
+
+        elif cmd == "pwd":
+            out_target.write(os.getcwd() + "\n")
+            out_target.flush()
+
+        elif cmd == "cd":
+            target = args[0] if args else os.path.expanduser("~")
+            if target == "~":
+                target = os.path.expanduser("~")
+            try:
+                os.chdir(target)
+            except FileNotFoundError:
+                err_target.write(f"cd: {target}: No such file or directory\n")
+                err_target.flush()
+
+        elif cmd == "type":
+            if args:
+                name = args[0]
+                if name in BUILTINS:
+                    out_target.write(f"{name} is a shell builtin\n")
+                else:
+                    path = find_executable(name)
+                    if path:
+                        out_target.write(f"{name} is {path}\n")
+                    else:
+                        out_target.write(f"{name}: not found\n")
+                out_target.flush()
+
+        else:
+            path = find_executable(cmd)
+            if path:
+                try:
+                    subprocess.run(
+                        [cmd] + args,
+                        stdout=stdout_fh if stdout_fh else None,
+                        stderr=stderr_fh if stderr_fh else None,
+                    )
+                except Exception:
+                    pass
+            else:
+                err_target.write(f"{cmd}: command not found\n")
+                err_target.flush()
+
+        if stdout_fh: stdout_fh.close()
+        if stderr_fh: stderr_fh.close()
+
+if __name__ == "__main__":
+    main()
