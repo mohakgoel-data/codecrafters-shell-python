@@ -13,6 +13,7 @@ def find_executable(cmd):
 
 BUILTINS = ["echo", "exit", "type", "pwd", "cd", "jobs"]
 background_jobs = []
+
 def parse_redirection(tokens):
     stdout_file = None
     stdout_mode = "w"
@@ -92,6 +93,89 @@ def print_jobs(out):
 
     background_jobs[:] = [j for j in background_jobs if j["status"] != "Done"]
 
+def split_pipeline(tokens):
+    segments = []
+    current = []
+    for tok in tokens:
+        if tok == "|":
+            segments.append(current)
+            current = []
+        else:
+            current.append(tok)
+    segments.append(current)
+    return segments
+
+def run_pipeline(segments, background):
+    procs = []
+    prev_stdout = None
+    n = len(segments)
+
+    parsed_segments = []
+    for seg in segments:
+        seg_tokens, stdout_file, stdout_mode, stderr_file, stderr_mode = parse_redirection(seg)
+        parsed_segments.append((seg_tokens, stdout_file, stdout_mode, stderr_file, stderr_mode))
+
+    open_files = []
+
+    for i, (seg_tokens, stdout_file, stdout_mode, stderr_file, stderr_mode) in enumerate(parsed_segments):
+        if not seg_tokens:
+            continue
+        cmd = seg_tokens[0]
+        args = seg_tokens[1:]
+
+        stdin_src = prev_stdout if prev_stdout is not None else None
+
+        if i == n - 1:
+            if stdout_file:
+                stdout_fh = open(stdout_file, stdout_mode)
+                open_files.append(stdout_fh)
+                stdout_dst = stdout_fh
+            else:
+                stdout_dst = None
+        else:
+            stdout_dst = subprocess.PIPE
+
+        stderr_dst = None
+        if stderr_file:
+            stderr_fh = open(stderr_file, stderr_mode)
+            open_files.append(stderr_fh)
+            stderr_dst = stderr_fh
+
+        path = find_executable(cmd)
+        if path:
+            proc = subprocess.Popen(
+                [cmd] + args,
+                stdin=stdin_src,
+                stdout=stdout_dst,
+                stderr=stderr_dst,
+            )
+        else:
+            sys.stderr.write(f"{cmd}: command not found\n")
+            sys.stderr.flush()
+            proc = None
+
+        if prev_stdout is not None:
+            prev_stdout.close()
+
+        if proc and proc.stdout:
+            prev_stdout = proc.stdout
+        else:
+            prev_stdout = None
+
+        procs.append(proc)
+
+    if background:
+        return procs, open_files
+
+    for proc in procs:
+        if proc:
+            proc.wait()
+
+    for f in open_files:
+        f.close()
+
+    return None, None
+
 def main():
     while True:
         reap_jobs()
@@ -114,6 +198,26 @@ def main():
         if tokens and tokens[-1] == "&":
             background = True
             tokens = tokens[:-1]
+
+        if "|" in tokens:
+            segments = split_pipeline(tokens)
+            cmd_base = " ".join(tokens)
+            if background:
+                procs, open_files = run_pipeline(segments, True)
+                last_proc = procs[-1] if procs else None
+                jn = next_job_num()
+                background_jobs.append({
+                    "job_num": jn,
+                    "pid": last_proc.pid if last_proc else 0,
+                    "proc": last_proc,
+                    "cmd_base": cmd_base,
+                    "status": "Running"
+                })
+                sys.stdout.write(f"[{jn}] {last_proc.pid if last_proc else 0}\n")
+                sys.stdout.flush()
+            else:
+                run_pipeline(segments, False)
+            continue
 
         cmd_str_tokens = list(tokens)
 
