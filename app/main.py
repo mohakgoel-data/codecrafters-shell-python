@@ -150,11 +150,11 @@ def main():
                             stdout=stdout_fh if stdout_fh else None,
                             stderr=stderr_fh if stderr_fh else None,
                         )
-                        cmd_display = " ".join(cmd_str_tokens) + " &"
+                        cmd_base = " ".join(cmd_str_tokens)
                         background_jobs.append({
                             "pid": proc.pid,
                             "proc": proc,
-                            "cmd": cmd_display,
+                            "cmd_base": cmd_base,
                             "status": "Running"
                         })
                         job_num = len(background_jobs)
