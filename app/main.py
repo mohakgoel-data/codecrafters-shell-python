@@ -123,7 +123,12 @@ def main():
             n = len(background_jobs)
             for idx, job in enumerate(background_jobs):
                 job_num = idx + 1
-                marker = "+" if job_num == n else "-"
+                if job_num == n:
+                    marker = "+"
+                elif job_num == n - 1:
+                    marker = "-"
+                else:
+                    marker = " "
                 status = job["status"]
                 cmd_display = job["cmd"]
                 out_target.write(f"[{job_num}]{marker}  {status:<24}{cmd_display}\n")
