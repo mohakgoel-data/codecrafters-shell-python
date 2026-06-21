@@ -45,9 +45,54 @@ def parse_redirection(tokens):
             i += 1
     return new_tokens, stdout_file, stdout_mode, stderr_file, stderr_mode
 
+def reap_jobs(out=None):
+    target = out if out else sys.stdout
+    for job in background_jobs:
+        if job["status"] == "Running" and job["proc"].poll() is not None:
+            job["status"] = "Done"
+
+    sorted_jobs = sorted(background_jobs, key=lambda j: j["job_num"])
+    n = len(sorted_jobs)
+    done_jobs = [j for j in sorted_jobs if j["status"] == "Done"]
+    for job in done_jobs:
+        idx = sorted_jobs.index(job)
+        if idx == n - 1:
+            marker = "+"
+        elif idx == n - 2:
+            marker = "-"
+        else:
+            marker = " "
+        cmd_display = job["cmd_base"]
+        target.write(f"[{job['job_num']}]{marker}  {'Done':<24}{cmd_display}\n")
+    target.flush()
+
+    background_jobs[:] = [j for j in background_jobs if j["status"] != "Done"]
+
+def print_jobs(out):
+    for job in background_jobs:
+        if job["status"] == "Running" and job["proc"].poll() is not None:
+            job["status"] = "Done"
+
+    sorted_jobs = sorted(background_jobs, key=lambda j: j["job_num"])
+    n = len(sorted_jobs)
+    for idx, job in enumerate(sorted_jobs):
+        if idx == n - 1:
+            marker = "+"
+        elif idx == n - 2:
+            marker = "-"
+        else:
+            marker = " "
+        status = job["status"]
+        cmd_display = job["cmd_base"] + (" &" if status == "Running" else "")
+        out.write(f"[{job['job_num']}]{marker}  {status:<24}{cmd_display}\n")
+    out.flush()
+
+    background_jobs[:] = [j for j in background_jobs if j["status"] != "Done"]
+
 def main():
     global job_counter
     while True:
+        reap_jobs()
         sys.stdout.write("$ ")
         sys.stdout.flush()
         try:
@@ -122,25 +167,7 @@ def main():
                 out_target.flush()
 
         elif cmd == "jobs":
-            for job in background_jobs:
-                if job["status"] == "Running" and job["proc"].poll() is not None:
-                    job["status"] = "Done"
-
-            sorted_jobs = sorted(background_jobs, key=lambda j: j["job_num"])
-            n = len(sorted_jobs)
-            for idx, job in enumerate(sorted_jobs):
-                if idx == n - 1:
-                    marker = "+"
-                elif idx == n - 2:
-                    marker = "-"
-                else:
-                    marker = " "
-                status = job["status"]
-                cmd_display = job["cmd_base"] + (" &" if status == "Running" else "")
-                out_target.write(f"[{job['job_num']}]{marker}  {status:<24}{cmd_display}\n")
-            out_target.flush()
-
-            background_jobs[:] = [j for j in background_jobs if j["status"] != "Done"]
+            print_jobs(out_target)
 
         else:
             path = find_executable(cmd)
