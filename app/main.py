@@ -120,6 +120,10 @@ def main():
                 out_target.flush()
 
         elif cmd == "jobs":
+            for job in background_jobs:
+                if job["status"] == "Running" and job["proc"].poll() is not None:
+                    job["status"] = "Done"
+
             n = len(background_jobs)
             for idx, job in enumerate(background_jobs):
                 job_num = idx + 1
@@ -130,9 +134,11 @@ def main():
                 else:
                     marker = " "
                 status = job["status"]
-                cmd_display = job["cmd"]
+                cmd_display = job["cmd_base"] + (" &" if status == "Running" else "")
                 out_target.write(f"[{job_num}]{marker}  {status:<24}{cmd_display}\n")
             out_target.flush()
+
+            background_jobs[:] = [j for j in background_jobs if j["status"] != "Done"]
 
         else:
             path = find_executable(cmd)
