@@ -13,8 +13,6 @@ def find_executable(cmd):
 
 BUILTINS = ["echo", "exit", "type", "pwd", "cd", "jobs"]
 background_jobs = []
-job_counter = 0
-
 def parse_redirection(tokens):
     stdout_file = None
     stdout_mode = "w"
@@ -44,6 +42,11 @@ def parse_redirection(tokens):
             new_tokens.append(tok)
             i += 1
     return new_tokens, stdout_file, stdout_mode, stderr_file, stderr_mode
+
+def next_job_num():
+    if not background_jobs:
+        return 1
+    return max(j["job_num"] for j in background_jobs) + 1
 
 def reap_jobs(out=None):
     target = out if out else sys.stdout
@@ -90,7 +93,6 @@ def print_jobs(out):
     background_jobs[:] = [j for j in background_jobs if j["status"] != "Done"]
 
 def main():
-    global job_counter
     while True:
         reap_jobs()
         sys.stdout.write("$ ")
@@ -180,15 +182,15 @@ def main():
                             stderr=stderr_fh if stderr_fh else None,
                         )
                         cmd_base = " ".join(cmd_str_tokens)
-                        job_counter += 1
+                        jn = next_job_num()
                         background_jobs.append({
-                            "job_num": job_counter,
+                            "job_num": jn,
                             "pid": proc.pid,
                             "proc": proc,
                             "cmd_base": cmd_base,
                             "status": "Running"
                         })
-                        sys.stdout.write(f"[{job_counter}] {proc.pid}\n")
+                        sys.stdout.write(f"[{jn}] {proc.pid}\n")
                         sys.stdout.flush()
                     else:
                         subprocess.run(
